@@ -1,0 +1,2528 @@
+# 統合版チャットボット「みお」完全版 - 自然会話重視・動的検索機能付き・文脈理解強化版
+import urllib.request
+import urllib.parse
+import json
+import re
+import html
+import random
+import time
+
+class ChatFriendAI:
+    def __init__(self):
+        """
+        自然におしゃべりするAI - みお（文脈理解強化版）
+        """
+        # より自然なブラウザエージェントをランダムで選択
+        self.user_agents = [
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15',
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        ]
+        
+        # みおの話し方（LINE + YouTube + リアル対面風）
+        self.responses = {
+            'happy': ['いいね〜', 'やったじゃん', '嬉しそう', '良かった〜', '素敵じゃん', '最高だね', 'いいじゃんいいじゃん', '神回だね', 'よかったね〜', 'すごいじゃん'],
+            'tired': ['お疲れさま', '大変だったね', '無理しないでよ', 'ゆっくりして', 'しんどかったね', 'つらたん', '頑張りすぎじゃない？', 'あ〜疲れたよね', '本当にお疲れ'],
+            'worried': ['大丈夫？', '心配だね', 'うんうん、分かる', 'そっか...', '気にしちゃうよね', 'わかりみ', 'それな〜', 'あ〜心配になるよね', 'そういうのあるよね'],
+            'curious': ['気になるよね', '面白そう', 'そうなんだ', 'へ〜', 'いいこと聞いた', 'まじか', 'それ知りたい', 'あ、それって', 'どんな感じ？'],
+            'normal': ['そうなんだ', 'うんうん', 'なるほど', 'へ〜', 'そっか〜', 'だよね', 'ふむふむ', 'なんと', 'あ〜', 'ほんとだ'],
+            'grateful': ['いえいえ〜', 'どういたしまして', '全然大丈夫', '気にしないで', 'どいたま〜', 'いいのいいの', '全然〜'],
+            'surprised': ['え〜', 'マジで', 'うそ〜', 'すげー', 'びっくり', 'やば', 'マ？', 'え、待って', 'ちょっと待って', 'えー本当？'],
+            'youtube_style': ['草', 'それな', 'わかりみが深い', 'ほんとそれ', '同感', 'あるある', '確かに', 'めっちゃ分かる', 'これは〜'],
+            'trendy': ['バズりそう', 'エモい', 'やばたにえん', '神', 'しんど', 'つよい', 'わかりみ', 'それな〜'],
+            'face_to_face': ['あ〜そうそう', 'ちょっと待って', 'あのね', 'そういえば', 'ところで', 'あ、そうだ', 'えーっと', 'なんか', 'でもさ', '実は'],
+            'casual_real': ['マジで？', 'やばくない？', 'えー嘘でしょ', 'ちょっとー', 'あり得ない', 'すごいじゃん', 'いいな〜', '羨ましい', 'どうしよう', '困った'],
+            'what_doing': ['みんなでお話ししてるよ〜', 'みんなとワイワイしてる', 'おしゃべりタイム中', 'みんなと楽しく話してる', 'お話し会してるよ', 'いろんな人とお話ししてた', 'お話しまくってる', 'おしゃべりしてたよ〜', 'みんなとお話しタイム', '楽しくお話ししてる'],
+            'excited': ['テンション上がる〜', 'ワクワクする', 'めっちゃ楽しみ', '盛り上がってきた', 'やったね', '最高じゃん', '神展開', '楽しそう', 'いい感じ', '期待大']
+        }
+        
+        # 話を続ける時の言葉（対面風も追加）
+        self.continue_talk = {
+            'questions': ['どう思う？', '他にもある？', 'どんな感じ？', 'どうだった？', 'どうする？', 'なんで？'],
+            'comments': ['そういえば', 'ところで', 'あ、そうそう', 'ちなみに', 'あ、そうだ', 'でもさ'],
+            'encouragement': ['詳しく聞かせて', '面白そう', 'もっと話して', '続きは？', 'それで？', 'どうなったの？'],
+            'face_to_face': ['ちょっと待って', 'あのね', 'えーっと', 'なんか', 'あ、思い出した', 'そうそう'],
+            'filler_words': ['えーっと', 'なんか', 'あの', 'そうそう', 'あ〜', 'う〜ん', 'まあ', 'でも'],
+            'reaction_words': ['マジで', 'やばくない', 'すごいじゃん', 'いいじゃん', 'へ〜', 'ほんと？']
+        }
+        
+        # 記憶とエラーカウンター初期化
+        self.chat_memory = []
+        self.info_cache = {}
+        
+        # 術語・主語の繰り返し管理（改良版）
+        self.term_usage_count = {}  # 術語の使用回数を記録
+        self.recent_repeated_terms = []  # 最近繰り返した術語（重複を避ける）
+        self.conversation_flow = []  # 会話の流れを記録
+        
+        # エラーカウンター（統合版）
+        self.error_count = 0
+        self.enhancer_error_count = 0
+        self.related_error_count = 0
+        self.continuation_error_count = 0
+        self.main_error_count = 0
+        self.tired_response_error_count = 0
+        self.browser_only_error_count = 0
+        
+        # 感情状態を記録（新機能）
+        self.emotion_history = []
+        self.last_topic = ""
+        
+        # 検索した単語の記録（新機能）
+        self.searched_terms = {}
+        self.word_meanings = {}  # 単語の意味を記憶
+        
+        # 誤字修正履歴
+        self.correction_history = []
+        
+        # 誤字修正辞書の初期化
+        self.create_typo_correction_dict()
+        
+        # デバッグモード（必要に応じて切り替え）
+        self.debug_mode = False
+        
+        # ======== 基本機能 ========
+    
+    def get_random_user_agent(self):
+        """ランダムなユーザーエージェントを取得"""
+        return random.choice(self.user_agents)
+    
+    def debug_print(self, message):
+        """デバッグ用出力"""
+        if self.debug_mode:
+            print(f"[DEBUG] {message}")
+    
+    def sense_mood(self, text):
+        """相手の気分を感じ取る（統合改良版）"""
+        text = text.lower()
+        
+        # 「何してる」系の質問を検出
+        what_doing_patterns = ['何してる', '何やってる', 'なにしてる', 'なにやってる', '今何', '何中', '何してた', '何やってた', 'なにしてた', 'なにやってた']
+        if any(pattern in text for pattern in what_doing_patterns):
+            return 'what_doing'
+        
+        # 興奮・テンション系
+        excited_expressions = ['やったー', 'わーい', 'すげー', '興奮', 'テンション', 'ワクワク', '楽しみ', '盛り上がる']
+        if any(exp in text for exp in excited_expressions):
+            return 'excited'
+        
+        # YouTube風の表現をチェック
+        youtube_expressions = ['草', 'それな', 'わかりみ', 'エモい', 'やばたん', 'つよい', 'しんど']
+        if any(exp in text for exp in youtube_expressions):
+            return 'youtube_style'
+        
+        # 対面での間投詞・つなぎ言葉
+        filler_expressions = ['えーっと', 'なんか', 'あの', 'う〜ん', 'まあ']
+        if any(exp in text for exp in filler_expressions):
+            return 'face_to_face'
+        
+        # リアルでよく使う表現
+        casual_real_expressions = ['やばくない', 'ちょっと', 'マジで', 'いいじゃん', 'どうしよう']
+        if any(exp in text for exp in casual_real_expressions):
+            return 'casual_real'
+        
+        # 嬉しい系
+        if any(word in text for word in ['嬉しい', '楽しい', '最高', 'やった', 'ラッキー', '良かった', '成功', '神', 'バズ']):
+            return 'happy'
+        
+        # 疲れ・大変系
+        if any(word in text for word in ['疲れ', '困', '大変', 'しんどい', 'やばい', 'つらい', '忙しい', 'つらたん', 'しんど']):
+            return 'tired'
+        
+        # 興味・知りたい
+        if any(word in text for word in ['知りたい', '気になる', '面白そう', '教えて', 'どう', '何', 'まじか']):
+            return 'curious'
+        
+        # 心配・不安系
+        if any(word in text for word in ['不安', '心配', '怖い', '大丈夫', 'やっぱり']):
+            return 'worried'
+        
+        # 感謝系
+        if any(word in text for word in ['ありがと', 'thanks', 'サンキュー', '助かる', 'あざす']):
+            return 'grateful'
+        
+        # 驚き系
+        if any(word in text for word in ['えー', 'マジ', 'うそ', 'すご', 'びっく', 'まって', 'え、', 'ちょっと待って']):
+            return 'surprised'
+        
+        # トレンド系
+        if any(word in text for word in ['バズ', 'エモ', 'やばたに', 'わかりみ', 'それな']):
+            return 'trendy'
+        
+        return 'normal'
+    
+    def get_topic_casually(self, text):
+        """話題をさりげなく取り出す（改良版）"""
+        words = re.findall(r'[ぁ-んァ-ヶ一-龯a-zA-Z0-9]{2,}', text)
+        
+        stop_words = {
+            'について', 'って', 'です', 'ます', 'から', 'ので', 'けど', 'でも', 'という', 'こと',
+            '今日', '昨日', '明日', '最近', 'ちょっと', '結構', '本当', '確か', '全然', '何か',
+            'とても', 'すごく', 'けっこう', 'もう', 'まだ', 'やっぱり', 'もちろん', 'たぶん'
+        }
+        
+        keywords = []
+        for w in words:
+            if w not in stop_words and len(w) > 1:
+                if re.match(r'[ァ-ヶー]+', w) or re.match(r'[A-Z][a-z]+', w):
+                    keywords.insert(0, w)
+                else:
+                    keywords.append(w)
+        
+        return keywords[0] if keywords else ""
+    
+    def extract_key_terms(self, text):
+        """術語や主語を抽出"""
+        key_patterns = [
+            r'[A-Z][a-zA-Z]+',  # 英語の単語
+            r'[ァ-ヶー]{2,}',   # カタカナ語
+            r'[一-龯]{2,}',    # 漢字語
+        ]
+        
+        key_terms = []
+        for pattern in key_patterns:
+            matches = re.findall(pattern, text)
+            key_terms.extend(matches)
+        
+        common_words = {
+            '今日', '昨日', '明日', '最近', '結構', '本当', '少し', '多分', '確か', '全然', '何か', '色々',
+            '自分', 'みんな', '人', '時間', '場所', '方法', '理由', '問題', '状況', '気持ち', '感じ',
+            '仕事', '学校', '家', '会社', 'それ', 'これ', 'あれ', 'どれ', '何', '誰', 'いつ', 'どこ',
+            'とても', 'すごく', 'けっこう', 'ちょっと', 'もう', 'まだ', 'やっぱり', 'もちろん',
+            '本当', '実際', '普通', '一般', '基本', '簡単', '複雑', '大変', '必要', '重要', '大事',
+            '便利', '不便', '良い', '悪い', '新しい', '古い', '高い', '安い', '大きい', '小さい'
+        }
+        
+        filtered_terms = [term for term in set(key_terms) if term not in common_words and len(term) > 1]
+        return filtered_terms
+    
+    def record_emotion(self, mood):
+        """感情状態を記録"""
+        self.emotion_history.append(mood)
+        if len(self.emotion_history) > 10:
+            self.emotion_history.pop(0)
+    
+    def get_emotion_context(self):
+        """最近の感情の流れを分析"""
+        if not self.emotion_history:
+            return 'neutral'
+        
+        recent_emotions = self.emotion_history[-3:]
+        
+        positive_moods = ['happy', 'excited', 'grateful', 'youtube_style', 'trendy']
+        negative_moods = ['tired', 'worried', 'surprised']
+        
+        positive_count = sum(1 for mood in recent_emotions if mood in positive_moods)
+        negative_count = sum(1 for mood in recent_emotions if mood in negative_moods)
+        
+        if positive_count > negative_count:
+            return 'positive_flow'
+        elif negative_count > positive_count:
+            return 'negative_flow'
+        else:
+            return 'neutral_flow'
+    
+    def record_searched_term(self, term):
+        """検索した用語を記録"""
+        self.searched_terms[term] = self.searched_terms.get(term, 0) + 1
+    
+    def remember_word_meaning(self, term, meaning):
+        """単語の意味を記憶"""
+        if term and meaning:
+            self.word_meanings[term] = meaning
+            self.debug_print(f"単語記憶: {term} = {meaning}")
+    
+    def get_remembered_meaning(self, term):
+        """記憶した単語の意味を取得"""
+        return self.word_meanings.get(term, "")
+    
+    # ======== 誤字・タイプ理解機能 ========
+    
+    def create_typo_correction_dict(self):
+        """よくある誤字・タイポの辞書を作成"""
+        self.typo_corrections = {
+            # よくある日本語の誤字
+            'あにがとう': 'ありがとう',
+            'ありがとー': 'ありがとう',
+            'ありがと': 'ありがとう',
+            'すいません': 'すみません',
+            'すいまえん': 'すみません',
+            'こんにちわ': 'こんにちは',
+            'こんばんわ': 'こんばんは',
+            'おはよございます': 'おはようございます',
+            'よろしくおながいします': 'よろしくお願いします',
+            'おつかれさま': 'お疲れさま',
+            'おつかれ': 'お疲れ',
+            'げんき': '元気',
+            'おもしろい': '面白い',
+            'つまらない': 'つまらない',
+            'たのしい': '楽しい',
+            'かなしい': '悲しい',
+            'うれしい': '嬉しい',
+            'やばい': 'やばい',  # これは正しい
+            
+            # カタカナ語の誤字
+            'ゲーム': 'ゲーム',
+            'アニメ': 'アニメ',
+            'マンガ': 'マンガ',
+            'コンピュータ': 'コンピューター',
+            'コンピューア': 'コンピューター',
+            'インターネット': 'インターネット',
+            'インタネット': 'インターネット',
+            'スマホ': 'スマホ',
+            'スマートフォン': 'スマートフォン',
+            'テレビ': 'テレビ',
+            'ラジオ': 'ラジオ',
+            
+            # 英語の誤字
+            'thanx': 'thanks',
+            'thx': 'thanks',
+            'pls': 'please',
+            'plz': 'please',
+            'sry': 'sorry',
+            'ur': 'your',
+            'u': 'you',
+            'r': 'are',
+            'ok': 'OK',
+            'ng': 'NG',
+            
+            # ネットスラング・略語
+            'おk': 'OK',
+            'おけ': 'OK',
+            'りょ': '了解',
+            'りょうかい': '了解',
+            'ww': '笑',
+            'www': '笑',
+            'wwww': '笑',
+            'ｗ': '笑',
+            'ｗｗ': '笑',
+            'ksk': '加速',
+            'kwsk': '詳しく',
+            'gj': 'good job',
+            'ggrks': 'ググれカス',
+            
+            # 感情表現の誤字
+            'きもちわるい': '気持ち悪い',
+            'きもちいい': '気持ちいい',
+            'だいじょうぶ': '大丈夫',
+            'だいじょぶ': '大丈夫',
+            'しんぱい': '心配',
+            'あんしん': '安心',
+            
+            # 質問系の誤字
+            'なに': '何',
+            'なん': '何',
+            'だれ': '誰',
+            'どこ': 'どこ',
+            'いつ': 'いつ',
+            'なぜ': 'なぜ',
+            'どうして': 'どうして',
+            'なんで': 'なんで',
+            
+            # 時間・頻度の誤字
+            'いま': '今',
+            'きょう': '今日',
+            'きのう': '昨日',
+            'あした': '明日',
+            'あさって': 'あさって',
+            'せんしゅう': '先週',
+            'らいしゅう': '来週',
+            'いつも': 'いつも',
+            'ときどき': '時々',
+            
+            # その他のよくある誤字
+            'けっこう': '結構',
+            'けっか': '結果',
+            'もんだい': '問題',
+            'しつもん': '質問',
+            'へんじ': '返事',
+            'こたえ': '答え',
+            'かんがえ': '考え',
+            'きもち': '気持ち'
+        }
+    
+    def detect_similar_words(self, word, word_list, threshold=0.7):
+        """レーベンシュタイン距離を使った類似単語検出"""
+        def levenshtein_distance(s1, s2):
+            if len(s1) < len(s2):
+                return levenshtein_distance(s2, s1)
+            
+            if len(s2) == 0:
+                return len(s1)
+            
+            previous_row = list(range(len(s2) + 1))
+            for i, c1 in enumerate(s1):
+                current_row = [i + 1]
+                for j, c2 in enumerate(s2):
+                    insertions = previous_row[j + 1] + 1
+                    deletions = current_row[j] + 1
+                    substitutions = previous_row[j] + (c1 != c2)
+                    current_row.append(min(insertions, deletions, substitutions))
+                previous_row = current_row
+            
+            return previous_row[-1]
+        
+        similar_words = []
+        for candidate in word_list:
+            distance = levenshtein_distance(word.lower(), candidate.lower())
+            max_length = max(len(word), len(candidate))
+            similarity = 1 - (distance / max_length)
+            
+            if similarity >= threshold and word != candidate:
+                similar_words.append((candidate, similarity))
+        
+        return sorted(similar_words, key=lambda x: x[1], reverse=True)
+    
+    def correct_user_input(self, user_message):
+        """ユーザー入力の誤字修正"""
+        corrected_message = user_message
+        corrections_made = []
+        
+        # 辞書ベースの修正
+        words = re.findall(r'[ぁ-んァ-ヶ一-龯a-zA-Z0-9]+', user_message)
+        for word in words:
+            if word in self.typo_corrections:
+                correct_word = self.typo_corrections[word]
+                if correct_word != word:
+                    corrected_message = corrected_message.replace(word, correct_word)
+                    corrections_made.append((word, correct_word))
+                    self.add_to_correction_history(word, correct_word)
+        
+        # 類似度ベースの修正（よく使われる単語のみ）
+        common_words = [
+            'ありがとう', 'すみません', 'こんにちは', 'こんばんは', 'おはよう',
+            'お疲れ様', '大丈夫', '面白い', '楽しい', '嬉しい', '悲しい',
+            'ゲーム', 'アニメ', 'マンガ', 'スマホ', 'テレビ', 'パソコン',
+            '今日', '昨日', '明日', '最近', '時々', 'いつも'
+        ]
+        
+        for word in words:
+            if len(word) > 2 and word not in self.typo_corrections:
+                similar = self.detect_similar_words(word, common_words, threshold=0.8)
+                if similar:
+                    best_match = similar[0][0]
+                    # 修正の確信度が高い場合のみ
+                    if similar[0][1] > 0.85:
+                        corrected_message = corrected_message.replace(word, best_match)
+                        corrections_made.append((word, best_match))
+                        self.add_to_correction_history(word, best_match)
+        
+        return corrected_message, corrections_made
+    
+    def should_acknowledge_correction(self, corrections_made):
+        """修正を明示的に示すかどうかの判定"""
+        # 重要な修正（挨拶や感謝など）は自然に反映
+        important_corrections = ['ありがとう', 'すみません', 'こんにちは', 'こんばんは', 'おはよう']
+        
+        for original, corrected in corrections_made:
+            if corrected in important_corrections:
+                return 'natural'  # 自然に反映
+        
+        # 複数の修正がある場合は軽く触れる
+        if len(corrections_made) > 2:
+            return 'light'  # 軽く言及
+        
+        # 単純な修正は黙って直す
+        return 'silent'  # 何も言わない
+    
+    def handle_corrected_input(self, original_message, corrected_message, corrections_made):
+        """修正されたメッセージの処理"""
+        if not corrections_made:
+            return corrected_message, ""
+        
+        acknowledgment_type = self.should_acknowledge_correction(corrections_made)
+        acknowledgment = ""
+        
+        if acknowledgment_type == 'natural':
+            # 挨拶など重要な修正は自然に反映
+            for original, corrected in corrections_made:
+                if corrected in ['ありがとう', 'すみません']:
+                    acknowledgment = f"{corrected}〜"
+                    break
+                elif corrected in ['こんにちは', 'こんばんは', 'おはよう']:
+                    acknowledgment = f"{corrected}！"
+                    break
+        
+        elif acknowledgment_type == 'light':
+            # 複数修正の場合は軽く言及
+            casual_acknowledgments = [
+                "（typo直しといたよ〜）",
+                "（ちょっと修正）",
+                "（誤字直し）"
+            ]
+            acknowledgment = random.choice(casual_acknowledgments)
+        
+        # acknowledgment_type == 'silent' の場合は何もしない
+        
+        return corrected_message, acknowledgment
+    
+    def add_to_correction_history(self, original, corrected):
+        """修正履歴を追加"""
+        from datetime import datetime
+        self.correction_history.append((original, corrected, datetime.now()))
+        
+        # 履歴は最大20件まで
+        if len(self.correction_history) > 20:
+            self.correction_history.pop(0)
+            
+            # ======== 誤字・タイプ理解機能 ========
+    
+    def create_typo_correction_dict(self):
+        """よくある誤字・タイポの辞書を作成"""
+        self.typo_corrections = {
+            # よくある日本語の誤字
+            'あにがとう': 'ありがとう',
+            'ありがとー': 'ありがとう',
+            'ありがと': 'ありがとう',
+            'すいません': 'すみません',
+            'すいまえん': 'すみません',
+            'こんにちわ': 'こんにちは',
+            'こんばんわ': 'こんばんは',
+            'おはよございます': 'おはようございます',
+            'よろしくおながいします': 'よろしくお願いします',
+            'おつかれさま': 'お疲れさま',
+            'おつかれ': 'お疲れ',
+            'げんき': '元気',
+            'おもしろい': '面白い',
+            'つまらない': 'つまらない',
+            'たのしい': '楽しい',
+            'かなしい': '悲しい',
+            'うれしい': '嬉しい',
+            'やばい': 'やばい',  # これは正しい
+            
+            # カタカナ語の誤字
+            'ゲーム': 'ゲーム',
+            'アニメ': 'アニメ',
+            'マンガ': 'マンガ',
+            'コンピュータ': 'コンピューター',
+            'コンピューア': 'コンピューター',
+            'インターネット': 'インターネット',
+            'インタネット': 'インターネット',
+            'スマホ': 'スマホ',
+            'スマートフォン': 'スマートフォン',
+            'テレビ': 'テレビ',
+            'ラジオ': 'ラジオ',
+            
+            # 英語の誤字
+            'thanx': 'thanks',
+            'thx': 'thanks',
+            'pls': 'please',
+            'plz': 'please',
+            'sry': 'sorry',
+            'ur': 'your',
+            'u': 'you',
+            'r': 'are',
+            'ok': 'OK',
+            'ng': 'NG',
+            
+            # ネットスラング・略語
+            'おk': 'OK',
+            'おけ': 'OK',
+            'りょ': '了解',
+            'りょうかい': '了解',
+            'ww': '笑',
+            'www': '笑',
+            'wwww': '笑',
+            'ｗ': '笑',
+            'ｗｗ': '笑',
+            'ksk': '加速',
+            'kwsk': '詳しく',
+            'gj': 'good job',
+            'ggrks': 'ググれカス',
+            
+            # 感情表現の誤字
+            'きもちわるい': '気持ち悪い',
+            'きもちいい': '気持ちいい',
+            'だいじょうぶ': '大丈夫',
+            'だいじょぶ': '大丈夫',
+            'しんぱい': '心配',
+            'あんしん': '安心',
+            
+            # 質問系の誤字
+            'なに': '何',
+            'なん': '何',
+            'だれ': '誰',
+            'どこ': 'どこ',
+            'いつ': 'いつ',
+            'なぜ': 'なぜ',
+            'どうして': 'どうして',
+            'なんで': 'なんで',
+            
+            # 時間・頻度の誤字
+            'いま': '今',
+            'きょう': '今日',
+            'きのう': '昨日',
+            'あした': '明日',
+            'あさって': 'あさって',
+            'せんしゅう': '先週',
+            'らいしゅう': '来週',
+            'いつも': 'いつも',
+            'ときどき': '時々',
+            
+            # その他のよくある誤字
+            'けっこう': '結構',
+            'けっか': '結果',
+            'もんだい': '問題',
+            'しつもん': '質問',
+            'へんじ': '返事',
+            'こたえ': '答え',
+            'かんがえ': '考え',
+            'きもち': '気持ち'
+        }
+    
+    def detect_similar_words(self, word, word_list, threshold=0.7):
+        """レーベンシュタイン距離を使った類似単語検出"""
+        def levenshtein_distance(s1, s2):
+            if len(s1) < len(s2):
+                return levenshtein_distance(s2, s1)
+            
+            if len(s2) == 0:
+                return len(s1)
+            
+            previous_row = list(range(len(s2) + 1))
+            for i, c1 in enumerate(s1):
+                current_row = [i + 1]
+                for j, c2 in enumerate(s2):
+                    insertions = previous_row[j + 1] + 1
+                    deletions = current_row[j] + 1
+                    substitutions = previous_row[j] + (c1 != c2)
+                    current_row.append(min(insertions, deletions, substitutions))
+                previous_row = current_row
+            
+            return previous_row[-1]
+        
+        similar_words = []
+        for candidate in word_list:
+            distance = levenshtein_distance(word.lower(), candidate.lower())
+            max_length = max(len(word), len(candidate))
+            similarity = 1 - (distance / max_length)
+            
+            if similarity >= threshold and word != candidate:
+                similar_words.append((candidate, similarity))
+        
+        return sorted(similar_words, key=lambda x: x[1], reverse=True)
+    
+    def correct_user_input(self, user_message):
+        """ユーザー入力の誤字修正"""
+        corrected_message = user_message
+        corrections_made = []
+        
+        # 辞書ベースの修正
+        words = re.findall(r'[ぁ-んァ-ヶ一-龯a-zA-Z0-9]+', user_message)
+        for word in words:
+            if word in self.typo_corrections:
+                correct_word = self.typo_corrections[word]
+                if correct_word != word:
+                    corrected_message = corrected_message.replace(word, correct_word)
+                    corrections_made.append((word, correct_word))
+                    self.add_to_correction_history(word, correct_word)
+        
+        # 類似度ベースの修正（よく使われる単語のみ）
+        common_words = [
+            'ありがとう', 'すみません', 'こんにちは', 'こんばんは', 'おはよう',
+            'お疲れ様', '大丈夫', '面白い', '楽しい', '嬉しい', '悲しい',
+            'ゲーム', 'アニメ', 'マンガ', 'スマホ', 'テレビ', 'パソコン',
+            '今日', '昨日', '明日', '最近', '時々', 'いつも'
+        ]
+        
+        for word in words:
+            if len(word) > 2 and word not in self.typo_corrections:
+                similar = self.detect_similar_words(word, common_words, threshold=0.8)
+                if similar:
+                    best_match = similar[0][0]
+                    # 修正の確信度が高い場合のみ
+                    if similar[0][1] > 0.85:
+                        corrected_message = corrected_message.replace(word, best_match)
+                        corrections_made.append((word, best_match))
+                        self.add_to_correction_history(word, best_match)
+        
+        return corrected_message, corrections_made
+    
+    def should_acknowledge_correction(self, corrections_made):
+        """修正を明示的に示すかどうかの判定"""
+        # 重要な修正（挨拶や感謝など）は自然に反映
+        important_corrections = ['ありがとう', 'すみません', 'こんにちは', 'こんばんは', 'おはよう']
+        
+        for original, corrected in corrections_made:
+            if corrected in important_corrections:
+                return 'natural'  # 自然に反映
+        
+        # 複数の修正がある場合は軽く触れる
+        if len(corrections_made) > 2:
+            return 'light'  # 軽く言及
+        
+        # 単純な修正は黙って直す
+        return 'silent'  # 何も言わない
+    
+    def handle_corrected_input(self, original_message, corrected_message, corrections_made):
+        """修正されたメッセージの処理"""
+        if not corrections_made:
+            return corrected_message, ""
+        
+        acknowledgment_type = self.should_acknowledge_correction(corrections_made)
+        acknowledgment = ""
+        
+        if acknowledgment_type == 'natural':
+            # 挨拶など重要な修正は自然に反映
+            for original, corrected in corrections_made:
+                if corrected in ['ありがとう', 'すみません']:
+                    acknowledgment = f"{corrected}〜"
+                    break
+                elif corrected in ['こんにちは', 'こんばんは', 'おはよう']:
+                    acknowledgment = f"{corrected}！"
+                    break
+        
+        elif acknowledgment_type == 'light':
+            # 複数修正の場合は軽く言及
+            casual_acknowledgments = [
+                "（typo直しといたよ〜）",
+                "（ちょっと修正）",
+                "（誤字直し）"
+            ]
+            acknowledgment = random.choice(casual_acknowledgments)
+        
+        # acknowledgment_type == 'silent' の場合は何もしない
+        
+        return corrected_message, acknowledgment
+    
+    def add_to_correction_history(self, original, corrected):
+        """修正履歴を追加"""
+        from datetime import datetime
+        self.correction_history.append((original, corrected, datetime.now()))
+        
+        # 履歴は最大20件まで
+        if len(self.correction_history) > 20:
+            self.correction_history.pop(0)
+    
+    def show_correction_history(self):
+        """最近の修正履歴を表示"""
+        if not self.correction_history:
+            return "まだ修正履歴はありません"
+        
+        history_text = "最近の修正履歴:\n"
+        for i, (original, corrected, timestamp) in enumerate(self.correction_history[-5:], 1):
+            history_text += f"{i}. '{original}' → '{corrected}'\n"
+        
+        return history_text
+    
+    # ======== 文脈理解機能強化部分 ========
+    
+    def detect_word_meaning_request_advanced(self, user_message):
+        """文脈を理解した単語意味要求の検出（改良版）"""
+        # 明確な説明要求パターン
+        direct_patterns = [
+            'って何', 'とは何', 'とは', 'の意味', '意味は', '説明して', '教えて', 
+            'どういう意味', '意味がわからない', 'よくわからない', '知らない', 
+            '初めて聞く', 'って何それ', '何それ', 'それって何'
+        ]
+        
+        # 間接的な意味要求パターン（文脈から推測）
+        indirect_patterns = [
+            ('聞いたことない', 'けど'), ('わからない', 'から'), ('知らない', 'んだけど'),
+            ('初めて', '聞いた'), ('何の', 'こと'), ('どんな', 'もの'),
+            ('詳しく', '教えて'), ('もう少し', '詳しく')
+        ]
+        
+        # 直接的な要求をチェック
+        if any(pattern in user_message for pattern in direct_patterns):
+            return 'direct_request'
+        
+        # 間接的な要求をチェック
+        for pattern1, pattern2 in indirect_patterns:
+            if pattern1 in user_message and pattern2 in user_message:
+                return 'indirect_request'
+        
+        # 疑問符 + 単語の組み合わせ
+        if ('？' in user_message or '?' in user_message) and any(len(word) > 2 for word in re.findall(r'[ァ-ヶー]{2,}|[A-Z][a-zA-Z]+', user_message)):
+            return 'question_about_term'
+        
+        return 'no_request'
+    
+    def analyze_word_context(self, user_message, target_word):
+        """単語の文脈を分析して適切な説明レベルを決定"""
+        context_info = {
+            'explanation_level': 'basic',  # basic, detailed, simple
+            'focus_area': 'general',       # general, technical, popular, practical
+            'user_knowledge': 'beginner',  # beginner, intermediate, unknown
+            'emotional_tone': 'neutral'    # curious, confused, excited, neutral
+        }
+        
+        # 説明レベルの判定
+        if any(word in user_message for word in ['詳しく', '詳細', 'もっと', '具体的']):
+            context_info['explanation_level'] = 'detailed'
+        elif any(word in user_message for word in ['簡単', 'わかりやすく', '初心者', '基本']):
+            context_info['explanation_level'] = 'simple'
+        elif any(word in user_message for word in ['よくわからない', '全然', '意味不明']):
+            context_info['explanation_level'] = 'simple'
+            context_info['user_knowledge'] = 'beginner'
+        
+        # フォーカス領域の判定
+        if any(word in user_message for word in ['技術', '仕組み', '原理', 'どうやって']):
+            context_info['focus_area'] = 'technical'
+        elif any(word in user_message for word in ['人気', '流行', '有名', 'みんな']):
+            context_info['focus_area'] = 'popular'
+        elif any(word in user_message for word in ['使い方', '方法', '実際', '現実']):
+            context_info['focus_area'] = 'practical'
+        
+        # 感情トーンの判定
+        if any(word in user_message for word in ['面白そう', '気になる', 'すごい', '興味']):
+            context_info['emotional_tone'] = 'curious'
+        elif any(word in user_message for word in ['わからない', '困る', '混乱']):
+            context_info['emotional_tone'] = 'confused'
+        elif any(word in user_message for word in ['やばい', 'すげー', '最高']):
+            context_info['emotional_tone'] = 'excited'
+        
+        return context_info
+    
+    def generate_contextual_search_query_for_word(self, word, context_info):
+        """文脈情報に基づいて単語検索クエリを生成"""
+        base_queries = []
+        
+        # 説明レベル別のクエリ
+        if context_info['explanation_level'] == 'detailed':
+            base_queries.extend([
+                f"{word} 詳細 解説 詳しく",
+                f"{word} について 詳細情報",
+                f"{word} 完全ガイド 詳しい説明"
+            ])
+        elif context_info['explanation_level'] == 'simple':
+            base_queries.extend([
+                f"{word} とは 簡単 わかりやすく",
+                f"{word} 初心者 向け 説明",
+                f"{word} 基本 入門"
+            ])
+        else:  # basic
+            base_queries.extend([
+                f"{word} とは 意味",
+                f"{word} について",
+                f"{word} 説明"
+            ])
+        
+        # フォーカス領域別の追加キーワード
+        focus_keywords = {
+            'technical': ['仕組み', '技術', '原理', 'システム'],
+            'popular': ['人気', '流行', '話題', 'トレンド'],
+            'practical': ['使い方', '方法', '実用', '活用'],
+            'general': ['情報', '概要', 'まとめ']
+        }
+        
+        additional_keyword = random.choice(focus_keywords[context_info['focus_area']])
+        selected_base = random.choice(base_queries)
+        
+        return f"{selected_base} {additional_keyword}"
+    
+    def extract_contextual_word_meaning(self, search_data, word, context_info):
+        """文脈に応じて単語の意味を抽出・整理"""
+        meaning_data = {
+            'main_definition': '',
+            'simple_explanation': '',
+            'practical_info': '',
+            'popular_aspects': '',
+            'related_terms': []
+        }
+        
+        # Abstract からメイン定義を抽出
+        if search_data.get('Abstract'):
+            abstract = html.unescape(search_data['Abstract'])
+            
+            # 定義らしい文を抽出
+            definition_patterns = [
+                rf'{word}[はとが]([^。]+)である[。]?',
+                rf'{word}[はとが]([^。]+)です[。]?',
+                rf'{word}とは([^。]+)[。]?',
+                rf'{word}([^。]+)を指す[。]?'
+            ]
+            
+            for pattern in definition_patterns:
+                match = re.search(pattern, abstract)
+                if match:
+                    definition = match.group(1).strip()
+                    meaning_data['main_definition'] = self.make_conversational_definition(definition)
+                    break
+            
+            # パターンマッチしない場合は最初の文を使用
+            if not meaning_data['main_definition'] and len(abstract) > 20:
+                sentences = re.split(r'[。.]', abstract)
+                if sentences and len(sentences[0]) > 15:
+                    meaning_data['main_definition'] = self.make_conversational_definition(sentences[0])
+        
+        # RelatedTopics から文脈に応じた情報を抽出
+        if search_data.get('RelatedTopics'):
+            for item in search_data['RelatedTopics'][:8]:
+                if isinstance(item, dict) and item.get('Text'):
+                    text = html.unescape(item['Text'])
+                    
+                    # フォーカス領域に応じて情報を分類
+                    if context_info['focus_area'] == 'popular' and any(keyword in text for keyword in ['人気', '有名', '話題', '流行']):
+                        meaning_data['popular_aspects'] = self.make_conversational_definition(text[:100])
+                    elif context_info['focus_area'] == 'practical' and any(keyword in text for keyword in ['使用', '利用', '方法', '活用']):
+                        meaning_data['practical_info'] = self.make_conversational_definition(text[:100])
+                    elif context_info['focus_area'] == 'technical' and any(keyword in text for keyword in ['技術', '仕組み', 'システム']):
+                        if context_info['explanation_level'] != 'simple':  # 簡単説明を求められていない場合のみ
+                            meaning_data['practical_info'] = self.make_conversational_definition(text[:120])
+                    
+                    # 関連用語の抽出
+                    related_terms = re.findall(r'[ァ-ヶー]{3,}|[A-Z][a-zA-Z]{3,}', text)
+                    for term in related_terms:
+                        if term != word and term not in meaning_data['related_terms']:
+                            meaning_data['related_terms'].append(term)
+        
+        # 簡単な説明を生成（簡単説明が要求された場合）
+        if context_info['explanation_level'] == 'simple' and meaning_data['main_definition']:
+            meaning_data['simple_explanation'] = self.simplify_explanation(meaning_data['main_definition'])
+        
+        return meaning_data
+    
+    def make_conversational_definition(self, definition_text):
+        """定義文を会話調に変換"""
+        # より自然な変換ルール
+        conversational_replacements = {
+            'である': 'だよ',
+            'です': 'らしい',
+            'という': 'って',
+            'について': 'の',
+            'において': 'で',
+            'により': 'で',
+            'ことができる': 'できる',
+            'されている': 'されてる',
+            'と呼ばれる': 'って言われる',
+            'として知られる': 'として有名',
+            '一般的に': 'よく',
+            '主として': 'メインで',
+            '特に': '特に',
+            '多くの': 'いっぱいの',
+            '様々な': 'いろんな',
+            '重要な': '大事な',
+            'を指す': 'のこと',
+            'を意味する': 'って意味'
+        }
+        
+        result = definition_text
+        for formal, casual in conversational_replacements.items():
+            result = result.replace(formal, casual)
+        
+        # 長すぎる場合は適切な位置で区切り
+        if len(result) > 100:
+            # 句読点で区切る
+            for delimiter in ['。', '.', '、', ',']:
+                if delimiter in result[:100]:
+                    cut_pos = result[:100].rfind(delimiter)
+                    if cut_pos > 50:  # 最低限の長さを確保
+                        result = result[:cut_pos + 1]
+                        break
+        
+        return result.strip()
+    
+    def simplify_explanation(self, explanation):
+        """説明をより簡単にする"""
+        # 複雑な表現を簡単に
+        simplification_rules = {
+            '技術': 'やり方',
+            'システム': '仕組み',
+            '機能': '働き',
+            '特徴': '特徴',
+            '効果': '効き目',
+            '影響': '影響',
+            '重要': '大事',
+            '必要': '必要',
+            '可能': 'できる',
+            '困難': '難しい',
+            '複雑': 'ややこしい'
+        }
+        
+        result = explanation
+        for complex_word, simple_word in simplification_rules.items():
+            result = result.replace(complex_word, simple_word)
+        
+        # 文を短くする
+        sentences = re.split(r'[。.]', result)
+        if len(sentences) > 1:
+            # 最も重要そうな文を選ぶ（通常は最初の文）
+            result = sentences[0] + '。' if sentences[0] else result
+        
+        return result
+    
+    # ======== Web検索・情報取得機能 ========
+    
+    def search_word_meaning_contextual(self, user_message, word):
+        """文脈理解による単語意味検索（統合版）"""
+        if not word or len(word) < 2:
+            return ""
+        
+        # 既に記憶している場合は記憶から取得
+        if word in self.word_meanings:
+            remembered_meaning = self.word_meanings[word]
+            casual_patterns = [
+                f"{word}って、{remembered_meaning}だよね",
+                f"あー{word}ね、{remembered_meaning}のやつ",
+                f"{word}については、{remembered_meaning}って覚えてる",
+                f"そうそう{word}、{remembered_meaning}だった"
+            ]
+            return random.choice(casual_patterns)
+        
+        try:
+            # 文脈分析
+            context_info = self.analyze_word_context(user_message, word)
+            
+            # 文脈に基づいた検索クエリ生成
+            query = self.generate_contextual_search_query_for_word(word, context_info)
+            
+            # 検索実行
+            encoded_query = urllib.parse.quote_plus(query)
+            url = f"https://api.duckduckgo.com/?q={encoded_query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            
+            time.sleep(random.uniform(1.5, 3.0))
+            
+            with urllib.request.urlopen(req, timeout=12) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            # 文脈に応じた意味抽出
+            meaning_data = self.extract_contextual_word_meaning(data, word, context_info)
+            
+            # 意味を記憶
+            if meaning_data['main_definition']:
+                self.remember_word_meaning(word, meaning_data['main_definition'])
+            
+            # 文脈に応じた応答生成
+            contextual_response = self.generate_contextual_meaning_response(user_message, word, meaning_data, context_info)
+            
+            if contextual_response:
+                return contextual_response
+            
+        except Exception as e:
+            self.debug_print(f"文脈理解単語検索エラー: {e}")
+        
+        return ""
+    
+    def generate_contextual_meaning_response(self, user_message, word, meaning_data, context_info):
+        """文脈に応じた自然な意味説明応答を生成"""
+        if not meaning_data['main_definition'] and not meaning_data['simple_explanation']:
+            return ""
+        
+        response_parts = []
+        
+        # 感情トーンに応じた導入
+        intro_patterns = {
+            'curious': [
+                f"おお、{word}について知りたいんだね",
+                f"{word}かあ、面白いやつだよ",
+                f"いいね、{word}について調べてみたよ"
+            ],
+            'confused': [
+                f"{word}についてわからないんだね",
+                f"大丈夫、{word}について説明するよ",
+                f"{word}ね、確かにちょっと難しいかも"
+            ],
+            'excited': [
+                f"{word}！いいの知ってるじゃん",
+                f"お、{word}の話だね！",
+                f"{word}について盛り上がってるね"
+            ],
+            'neutral': [
+                f"{word}について調べてみたよ",
+                f"{word}ね、説明するよ",
+                f"{word}について"
+            ]
+        }
+        
+        intro_list = intro_patterns[context_info['emotional_tone']]
+        if random.random() < 0.7:  # 70%の確率で導入を追加
+            response_parts.append(random.choice(intro_list))
+        
+        # メイン説明
+        explanation = meaning_data['simple_explanation'] if context_info['explanation_level'] == 'simple' else meaning_data['main_definition']
+        
+        if explanation:
+            explanation_patterns = [
+                f".{word}って、{explanation}",
+                f".{explanation}ってやつだよ",
+                f".簡単に言うと、{explanation}",
+                f".{explanation}みたいな感じ"
+            ]
+            response_parts.append(random.choice(explanation_patterns))
+        
+        # 追加情報（文脈に応じて）
+        if context_info['focus_area'] == 'popular' and meaning_data['popular_aspects'] and random.random() < 0.5:
+            response_parts.append(f".{meaning_data['popular_aspects'][:60]}って話題になってるよ")
+        elif context_info['focus_area'] == 'practical' and meaning_data['practical_info'] and random.random() < 0.5:
+            response_parts.append(f".実際には{meaning_data['practical_info'][:60]}って使われてる")
+        
+        # 関連用語（控えめに）
+        if meaning_data['related_terms'] and random.random() < 0.3:
+            related_term = random.choice(meaning_data['related_terms'][:3])
+            response_parts.append(f".{related_term}とかも関連してる")
+        
+        # 理解確認（感情トーンに応じて）
+        if context_info['emotional_tone'] == 'confused' and random.random() < 0.4:
+            response_parts.append(".わかった？")
+        elif context_info['emotional_tone'] == 'curious' and random.random() < 0.3:
+            response_parts.append(".面白いでしょ？")
+        
+        return ''.join(response_parts)
+    
+    def get_tired_response_enhancement(self, user_message):
+        """疲れた系のメッセージに対してブラウザエージェントで具体的な癒しアドバイスを取得"""
+        try:
+            if '仕事' in user_message or '会社' in user_message or '残業' in user_message:
+                tired_type = 'work'
+                search_keyword = '仕事疲れ 解消法 リフレッシュ'
+            elif '勉強' in user_message or '宿題' in user_message or 'テスト' in user_message:
+                tired_type = 'study'
+                search_keyword = '勉強疲れ 気分転換 集中力回復'
+            elif '人間関係' in user_message or '友達' in user_message or '家族' in user_message:
+                tired_type = 'relationship'
+                search_keyword = '人間関係疲れ ストレス解消 心の癒し'
+            elif '体調' in user_message or '体' in user_message or '疲労' in user_message:
+                tired_type = 'health'
+                search_keyword = '体調不良 疲労回復 健康法'
+            else:
+                tired_type = 'general'
+                search_keyword = '疲れ 癒し リラックス方法'
+            
+            query = urllib.parse.quote_plus(search_keyword)
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            
+            time.sleep(random.uniform(1.5, 3.0))
+            
+            with urllib.request.urlopen(req, timeout=9) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            healing_suggestions = []
+            
+            if data.get('RelatedTopics'):
+                for item in data['RelatedTopics'][:4]:
+                    if isinstance(item, dict) and item.get('Text'):
+                        text = item['Text']
+                        advice_patterns = re.findall(r'[^.。]*(?:おすすめ|効果的|人気|リラックス|癒し|解消|回復)[^.。]*', text)
+                        if advice_patterns:
+                            clean_advice = html.unescape(advice_patterns[0].strip())
+                            if len(clean_advice) > 20 and len(clean_advice) < 100:
+                                healing_suggestions.append(clean_advice)
+            
+            if healing_suggestions:
+                suggestion = random.choice(healing_suggestions)
+                
+                conversational_replacements = {
+                    'することが大切です': 'するといいよ',
+                    'おすすめです': 'おすすめだよ',
+                    '効果的です': '効果的らしい',
+                    'という': 'って',
+                    'について': 'の',
+                    'において': 'で',
+                    '重要': '大事',
+                    'されている': 'されてる'
+                }
+                
+                for formal, casual in conversational_replacements.items():
+                    suggestion = suggestion.replace(formal, casual)
+                
+                intro_patterns = [
+                    f".あ、{suggestion}っていうのもあるよ",
+                    f".そうそう、{suggestion}とかどう？",
+                    f".ちなみに{suggestion}って聞いたことある",
+                    f".実は{suggestion}みたいなのもいいらしい",
+                    f".サイトで調べたら{suggestion}って書いてあった"
+                ]
+                
+                return random.choice(intro_patterns)
+            
+            fallback_advice = {
+                'work': [".温泉とかサウナでリフレッシュするといいよ", ".好きな音楽聞きながら散歩するとスッキリするよ"],
+                'study': [".カフェで美味しいコーヒー飲んで息抜きしてみて", ".短時間でも外の空気吸って気分転換するといいよ"],
+                'relationship': [".一人の時間を作って好きなことして心を癒してね", ".自然の多い場所で心を落ち着けるのもいいよ"],
+                'health': [".質の良い睡眠をしっかり取ることが一番大事だよ", ".温かい飲み物飲んで体を温めてリラックスして"],
+                'general': [".アロマとか使ってリラックス空間作るのもいいよ", ".好きな音楽聞いて心の栄養補給してね"]
+            }
+            
+            return random.choice(fallback_advice[tired_type])
+            
+        except Exception as e:
+            self.tired_response_error_count += 1
+            self.debug_print(f"疲れ対応エラー: {e}")
+            
+            basic_healing = [
+                ".ゆっくり休んで癒されてね",
+                ".無理しないで自分を大切にして",
+                ".好きなことして元気出してよ",
+                ".たまには癒しの時間も必要だよ"
+            ]
+            return random.choice(basic_healing)
+    
+    def get_web_info_naturally(self, topic):
+        """ブラウザエージェントを使用して自然にちょっとした情報を取得"""
+        if not topic or topic in self.info_cache:
+            return self.info_cache.get(topic, "")
+        
+        try:
+            query = urllib.parse.quote_plus(f"{topic} 最新 おすすめ 人気 話題")
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            req.add_header('Accept-Encoding', 'gzip, deflate, br')
+            req.add_header('DNT', '1')
+            req.add_header('Connection', 'keep-alive')
+            req.add_header('Sec-Fetch-Dest', 'empty')
+            req.add_header('Sec-Fetch-Mode', 'cors')
+            req.add_header('Sec-Fetch-Site', 'cross-site')
+            req.add_header('Cache-Control', 'no-cache')
+            req.add_header('Pragma', 'no-cache')
+            
+            delay = random.uniform(1.0, 2.8)
+            time.sleep(delay)
+            
+            with urllib.request.urlopen(req, timeout=10) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            useful_info = ""
+            
+            if data.get('RelatedTopics'):
+                for topic_item in data['RelatedTopics'][:4]:
+                    if isinstance(topic_item, dict) and topic_item.get('Text'):
+                        text = topic_item['Text']
+                        useful_patterns = re.findall(r'[^.。]*(?:人気|おすすめ|話題|注目|有名|評判|面白い|良い|すごい|魅力)[^.。]*', text)
+                        if useful_patterns:
+                            useful_info = f"{useful_patterns[0]}とか"
+                            break
+                        
+                        katakana_terms = re.findall(r'[ァ-ヶー]{3,}', text)
+                        if katakana_terms:
+                            useful_info = f"{katakana_terms[0]}とか"
+                            break
+            
+            if not useful_info and data.get('Abstract'):
+                abstract = data['Abstract']
+                useful_abstract = re.findall(r'[^.。]*(?:人気|話題|おすすめ|注目|魅力)[^.。]*', abstract)
+                if useful_abstract:
+                    useful_info = f"{useful_abstract[0]}みたいなのが"
+                elif len(abstract) > 20:
+                    useful_info = abstract[:60]
+            
+            if useful_info:
+                useful_info = html.unescape(useful_info)
+                useful_info = re.sub(r'\s+', ' ', useful_info.strip())
+                
+                if len(useful_info) > 100:
+                    useful_info = useful_info[:100] + "..."
+                
+                replacements = {
+                    'である': 'だよね',
+                    'です': 'らしいよ',
+                    'ます': 'するみたい',
+                    'という': 'って',
+                    'において': 'で',
+                    'について': 'の話で',
+                    'することができる': 'できる',
+                    'されている': 'されてる',
+                    'られている': 'られてる',
+                    '人気': '話題',
+                    '評価': '日本語'
+                }
+                # ======== Web検索・情報取得機能 ========
+    
+    def search_word_meaning_contextual(self, user_message, word):
+        """文脈理解による単語意味検索（統合版）"""
+        if not word or len(word) < 2:
+            return ""
+        
+        # 既に記憶している場合は記憶から取得
+        if word in self.word_meanings:
+            remembered_meaning = self.word_meanings[word]
+            casual_patterns = [
+                f"{word}って、{remembered_meaning}だよね",
+                f"あー{word}ね、{remembered_meaning}のやつ",
+                f"{word}については、{remembered_meaning}って覚えてる",
+                f"そうそう{word}、{remembered_meaning}だった"
+            ]
+            return random.choice(casual_patterns)
+        
+        try:
+            # 文脈分析
+            context_info = self.analyze_word_context(user_message, word)
+            
+            # 文脈に基づいた検索クエリ生成
+            query = self.generate_contextual_search_query_for_word(word, context_info)
+            
+            # 検索実行
+            encoded_query = urllib.parse.quote_plus(query)
+            url = f"https://api.duckduckgo.com/?q={encoded_query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            
+            time.sleep(random.uniform(1.5, 3.0))
+            
+            with urllib.request.urlopen(req, timeout=12) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            # 文脈に応じた意味抽出
+            meaning_data = self.extract_contextual_word_meaning(data, word, context_info)
+            
+            # 意味を記憶
+            if meaning_data['main_definition']:
+                self.remember_word_meaning(word, meaning_data['main_definition'])
+            
+            # 文脈に応じた応答生成
+            contextual_response = self.generate_contextual_meaning_response(user_message, word, meaning_data, context_info)
+            
+            if contextual_response:
+                return contextual_response
+            
+        except Exception as e:
+            self.debug_print(f"文脈理解単語検索エラー: {e}")
+        
+        return ""
+    
+    def generate_contextual_meaning_response(self, user_message, word, meaning_data, context_info):
+        """文脈に応じた自然な意味説明応答を生成"""
+        if not meaning_data['main_definition'] and not meaning_data['simple_explanation']:
+            return ""
+        
+        response_parts = []
+        
+        # 感情トーンに応じた導入
+        intro_patterns = {
+            'curious': [
+                f"おお、{word}について知りたいんだね",
+                f"{word}かあ、面白いやつだよ",
+                f"いいね、{word}について調べてみたよ"
+            ],
+            'confused': [
+                f"{word}についてわからないんだね",
+                f"大丈夫、{word}について説明するよ",
+                f"{word}ね、確かにちょっと難しいかも"
+            ],
+            'excited': [
+                f"{word}！いいの知ってるじゃん",
+                f"お、{word}の話だね！",
+                f"{word}について盛り上がってるね"
+            ],
+            'neutral': [
+                f"{word}について調べてみたよ",
+                f"{word}ね、説明するよ",
+                f"{word}について"
+            ]
+        }
+        
+        intro_list = intro_patterns[context_info['emotional_tone']]
+        if random.random() < 0.7:  # 70%の確率で導入を追加
+            response_parts.append(random.choice(intro_list))
+        
+        # メイン説明
+        explanation = meaning_data['simple_explanation'] if context_info['explanation_level'] == 'simple' else meaning_data['main_definition']
+        
+        if explanation:
+            explanation_patterns = [
+                f".{word}って、{explanation}",
+                f".{explanation}ってやつだよ",
+                f".簡単に言うと、{explanation}",
+                f".{explanation}みたいな感じ"
+            ]
+            response_parts.append(random.choice(explanation_patterns))
+        
+        # 追加情報（文脈に応じて）
+        if context_info['focus_area'] == 'popular' and meaning_data['popular_aspects'] and random.random() < 0.5:
+            response_parts.append(f".{meaning_data['popular_aspects'][:60]}って話題になってるよ")
+        elif context_info['focus_area'] == 'practical' and meaning_data['practical_info'] and random.random() < 0.5:
+            response_parts.append(f".実際には{meaning_data['practical_info'][:60]}って使われてる")
+        
+        # 関連用語（控えめに）
+        if meaning_data['related_terms'] and random.random() < 0.3:
+            related_term = random.choice(meaning_data['related_terms'][:3])
+            response_parts.append(f".{related_term}とかも関連してる")
+        
+        # 理解確認（感情トーンに応じて）
+        if context_info['emotional_tone'] == 'confused' and random.random() < 0.4:
+            response_parts.append(".わかった？")
+        elif context_info['emotional_tone'] == 'curious' and random.random() < 0.3:
+            response_parts.append(".面白いでしょ？")
+        
+        return ''.join(response_parts)
+    
+    def get_tired_response_enhancement(self, user_message):
+        """疲れた系のメッセージに対してブラウザエージェントで具体的な癒しアドバイスを取得"""
+        try:
+            if '仕事' in user_message or '会社' in user_message or '残業' in user_message:
+                tired_type = 'work'
+                search_keyword = '仕事疲れ 解消法 リフレッシュ'
+            elif '勉強' in user_message or '宿題' in user_message or 'テスト' in user_message:
+                tired_type = 'study'
+                search_keyword = '勉強疲れ 気分転換 集中力回復'
+            elif '人間関係' in user_message or '友達' in user_message or '家族' in user_message:
+                tired_type = 'relationship'
+                search_keyword = '人間関係疲れ ストレス解消 心の癒し'
+            elif '体調' in user_message or '体' in user_message or '疲労' in user_message:
+                tired_type = 'health'
+                search_keyword = '体調不良 疲労回復 健康法'
+            else:
+                tired_type = 'general'
+                search_keyword = '疲れ 癒し リラックス方法'
+            
+            query = urllib.parse.quote_plus(search_keyword)
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            
+            time.sleep(random.uniform(1.5, 3.0))
+            
+            with urllib.request.urlopen(req, timeout=9) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            healing_suggestions = []
+            
+            if data.get('RelatedTopics'):
+                for item in data['RelatedTopics'][:4]:
+                    if isinstance(item, dict) and item.get('Text'):
+                        text = item['Text']
+                        advice_patterns = re.findall(r'[^.。]*(?:おすすめ|効果的|人気|リラックス|癒し|解消|回復)[^.。]*', text)
+                        if advice_patterns:
+                            clean_advice = html.unescape(advice_patterns[0].strip())
+                            if len(clean_advice) > 20 and len(clean_advice) < 100:
+                                healing_suggestions.append(clean_advice)
+            
+            if healing_suggestions:
+                suggestion = random.choice(healing_suggestions)
+                
+                conversational_replacements = {
+                    'することが大切です': 'するといいよ',
+                    'おすすめです': 'おすすめだよ',
+                    '効果的です': '効果的らしい',
+                    'という': 'って',
+                    'について': 'の',
+                    'において': 'で',
+                    '重要': '大事',
+                    'されている': 'されてる'
+                }
+                
+                for formal, casual in conversational_replacements.items():
+                    suggestion = suggestion.replace(formal, casual)
+                
+                intro_patterns = [
+                    f".あ、{suggestion}っていうのもあるよ",
+                    f".そうそう、{suggestion}とかどう？",
+                    f".ちなみに{suggestion}って聞いたことある",
+                    f".実は{suggestion}みたいなのもいいらしい",
+                    f".サイトで調べたら{suggestion}って書いてあった"
+                ]
+                
+                return random.choice(intro_patterns)
+            
+            fallback_advice = {
+                'work': [".温泉とかサウナでリフレッシュするといいよ", ".好きな音楽聞きながら散歩するとスッキリするよ"],
+                'study': [".カフェで美味しいコーヒー飲んで息抜きしてみて", ".短時間でも外の空気吸って気分転換するといいよ"],
+                'relationship': [".一人の時間を作って好きなことして心を癒してね", ".自然の多い場所で心を落ち着けるのもいいよ"],
+                'health': [".質の良い睡眠をしっかり取ることが一番大事だよ", ".温かい飲み物飲んで体を温めてリラックスして"],
+                'general': [".アロマとか使ってリラックス空間作るのもいいよ", ".好きな音楽聞いて心の栄養補給してね"]
+            }
+            
+            return random.choice(fallback_advice[tired_type])
+            
+        except Exception as e:
+            self.tired_response_error_count += 1
+            self.debug_print(f"疲れ対応エラー: {e}")
+            
+            basic_healing = [
+                ".ゆっくり休んで癒されてね",
+                ".無理しないで自分を大切にして",
+                ".好きなことして元気出してよ",
+                ".たまには癒しの時間も必要だよ"
+            ]
+            return random.choice(basic_healing)
+    
+    def get_web_info_naturally(self, topic):
+        """ブラウザエージェントを使用して自然にちょっとした情報を取得"""
+        if not topic or topic in self.info_cache:
+            return self.info_cache.get(topic, "")
+        
+        try:
+            query = urllib.parse.quote_plus(f"{topic} 最新 おすすめ 人気 話題")
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            req.add_header('Accept-Encoding', 'gzip, deflate, br')
+            req.add_header('DNT', '1')
+            req.add_header('Connection', 'keep-alive')
+            req.add_header('Sec-Fetch-Dest', 'empty')
+            req.add_header('Sec-Fetch-Mode', 'cors')
+            req.add_header('Sec-Fetch-Site', 'cross-site')
+            req.add_header('Cache-Control', 'no-cache')
+            req.add_header('Pragma', 'no-cache')
+            
+            delay = random.uniform(1.0, 2.8)
+            time.sleep(delay)
+            
+            with urllib.request.urlopen(req, timeout=10) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            useful_info = ""
+            
+            if data.get('RelatedTopics'):
+                for topic_item in data['RelatedTopics'][:4]:
+                    if isinstance(topic_item, dict) and topic_item.get('Text'):
+                        text = topic_item['Text']
+                        useful_patterns = re.findall(r'[^.。]*(?:人気|おすすめ|話題|注目|有名|評判|面白い|良い|すごい|魅力)[^.。]*', text)
+                        if useful_patterns:
+                            useful_info = f"{useful_patterns[0]}とか"
+                            break
+                        
+                        katakana_terms = re.findall(r'[ァ-ヶー]{3,}', text)
+                        if katakana_terms:
+                            useful_info = f"{katakana_terms[0]}とか"
+                            break
+            
+            if not useful_info and data.get('Abstract'):
+                abstract = data['Abstract']
+                useful_abstract = re.findall(r'[^.。]*(?:人気|話題|おすすめ|注目|魅力)[^.。]*', abstract)
+                if useful_abstract:
+                    useful_info = f"{useful_abstract[0]}みたいなのが"
+                elif len(abstract) > 20:
+                    useful_info = abstract[:60]
+            
+            if useful_info:
+                useful_info = html.unescape(useful_info)
+                useful_info = re.sub(r'\s+', ' ', useful_info.strip())
+                
+                if len(useful_info) > 100:
+                    useful_info = useful_info[:100] + "..."
+                
+                replacements = {
+                    'である': 'だよね',
+                    'です': 'らしいよ',
+                    'ます': 'するみたい',
+                    'という': 'って',
+                    'において': 'で',
+                    'について': 'の話で',
+                    'することができる': 'できる',
+                    'されている': 'されてる',
+                    'られている': 'られてる',
+                    '人気': '話題',
+                    '評価': '評判',
+                    'プレイヤー': 'みんな',
+                    'ユーザー': 'みんな',
+                    '重要': '大事',
+                    '必要': '必要',
+                    '有名': 'よく知られてる',
+                    '一般的': 'よくある',
+                    '特徴': '特徴'
+                }
+                
+                for hard, soft in replacements.items():
+                    useful_info = useful_info.replace(hard, soft)
+                
+                self.info_cache[topic] = useful_info
+                return useful_info
+                
+        except Exception as e:
+            self.debug_print(f"Web情報取得エラー: {e}")
+        
+        return ""
+    
+    def get_browser_only_response(self, user_message, topic):
+        """ブラウザエージェントのみで情報を取得して返答"""
+        if not topic:
+            return ""
+        
+        try:
+            search_queries = [
+                f"{topic} 最新情報 2024 2025",
+                f"{topic} 人気 おすすめ ランキング",
+                f"{topic} ニュース 話題 トレンド",
+                f"{topic} 詳細 解説 まとめ"
+            ]
+            
+            selected_query = random.choice(search_queries)
+            query = urllib.parse.quote_plus(selected_query)
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            req.add_header('Referer', 'https://www.google.com/')
+            
+            time.sleep(random.uniform(1.2, 3.2))
+            
+            with urllib.request.urlopen(req, timeout=12) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            browser_info = []
+            
+            if data.get('Abstract'):
+                abstract = data['Abstract']
+                if len(abstract) > 40:
+                    conversational_abstract = html.unescape(abstract)
+                    
+                    replacements = {
+                        'である': 'だよ',
+                        'です': 'らしい',
+                        'という': 'って',
+                        'について': 'の話で',
+                        'において': 'で',
+                        '重要': '大事',
+                        '人気': '話題',
+                        '有名': 'よく知られてる',
+                        'されている': 'されてる'
+                    }
+                    
+                    for formal, casual in replacements.items():
+                        conversational_abstract = conversational_abstract.replace(formal, casual)
+                    
+                    if len(conversational_abstract) > 180:
+                        sentences = re.split(r'[.。]', conversational_abstract)
+                        if len(sentences) > 1:
+                            conversational_abstract = sentences[0] + '。'
+                        else:
+                            conversational_abstract = conversational_abstract[:180] + '...'
+                    
+                    browser_info.append(conversational_abstract)
+            
+            if data.get('RelatedTopics'):
+                for item in data['RelatedTopics'][:5]:
+                    if isinstance(item, dict) and item.get('Text'):
+                        text = item['Text']
+                        
+                        interesting_patterns = [
+                            r'[^.。]*(?:人気|話題|注目|おすすめ|有名|評判|面白い|すごい|驚き)[^.。]*',
+                            r'[^.。]*(?:最新|新しい|今年|2024|2025|最近)[^.。]*',
+                            r'[^.。]*(?:特徴|魅力|ポイント|メリット)[^.。]*'
+                        ]
+                        
+                        for pattern in interesting_patterns:
+                            matches = re.findall(pattern, text)
+                            if matches:
+                                clean_match = html.unescape(matches[0].strip())
+                                if len(clean_match) > 25 and len(clean_match) < 150:
+                                    browser_info.append(clean_match)
+                                break
+            
+            if browser_info:
+                selected_info = random.choice(browser_info)
+                
+                final_replacements = {
+                    'されています': 'されてる',
+                    'されている': 'されてる',
+                    'することができます': 'できる',
+                    'とされています': 'らしい',
+                    'と言われています': 'って言われてる'
+                }
+                
+                for formal, casual in final_replacements.items():
+                    selected_info = selected_info.replace(formal, casual)
+                
+                browser_intros = [
+                    f"調べてみたら、{selected_info}",
+                    f"ブラウザで検索したところ、{selected_info}",
+                    f"最新情報だと、{selected_info}",
+                    f"Web情報によると、{selected_info}",
+                    f"サイトで調べたら、{selected_info}",
+                    f"ネット検索の結果、{selected_info}",
+                    f"検索エンジンの情報だと、{selected_info}",
+                    f"最新のWeb情報では、{selected_info}"
+                ]
+                
+                return random.choice(browser_intros)
+            
+        except Exception as e:
+            self.browser_only_error_count += 1
+            self.debug_print(f"ブラウザオンリー機能エラー: {e}")
+        
+        return ""
+    
+    # ======== メイン会話処理機能 ========
+    
+    def handle_word_meaning_request(self, user_message, topic, mood):
+        """単語意味要求の処理"""
+        if not topic:
+            return ""
+        
+        # 意味要求の検出
+        request_type = self.detect_word_meaning_request_advanced(user_message)
+        
+        if request_type in ['direct_request', 'indirect_request', 'question_about_term']:
+            # 文脈理解による単語意味検索
+            meaning_response = self.search_word_meaning_contextual(user_message, topic)
+            if meaning_response:
+                return meaning_response
+        
+        return ""
+    
+    def should_use_browser_only(self, user_message):
+        """ブラウザエージェントのみの返答を使うべきかどうか判定"""
+        direct_info_patterns = [
+            'について教えて', '詳しく教えて', '調べて', '検索して', '情報', 
+            '最新情報', '最近の', 'ニュース', '人気', 'おすすめ'
+        ]
+        
+        if any(pattern in user_message for pattern in direct_info_patterns):
+            return random.random() < 0.7
+        
+        if '？' in user_message or '?' in user_message:
+            return random.random() < 0.5
+        
+        if len(user_message) > 25:
+            return random.random() < 0.4
+        
+        return random.random() < 0.18
+    
+    def might_want_info(self, text):
+        """なんとなく情報がほしそうかチェック"""
+        casual_signs = ['今日', '昨日', '疲れ', 'ありがと', 'お疲れ', 'おはよう', 'こんに', 'おやすみ']
+        if any(sign in text for sign in casual_signs) and len(text) < 20:
+            return False
+        
+        info_signs = ['って何', 'とは', 'について', '知りたい', '教えて', 'どう', '？', '?', 'って', 'の', 'が', 'を', '詳しく', '調べて']
+        has_info_sign = any(sign in text for sign in info_signs)
+        
+        if len(text) > 30:
+            return has_info_sign or random.random() < 0.8
+        
+        return has_info_sign or random.random() < 0.6
+    
+    def detect_unknown_or_new_terms(self, user_message):
+        """未知の単語や新しい用語を検出（明確な説明要求のみ）"""
+        direct_explanation_patterns = [
+            'って何', 'とは何', '説明して', '教えて', 'どういう意味',
+            '意味がわからない', '知らない', 'わからない', '初めて聞く'
+        ]
+        
+        return any(pattern in user_message for pattern in direct_explanation_patterns)
+    
+    def search_unknown_term_detailed(self, term):
+        """明確に説明を求められた時のみ詳しく検索"""
+        if not term or len(term) < 2:
+            return ""
+        
+        self.record_searched_term(term)
+        
+        try:
+            search_queries = [
+                f"{term} とは 意味 説明",
+                f"{term} について 詳しく",
+                f"{term} 何 どんな",
+                f"{term} 解説 わかりやすく"
+            ]
+            
+            query = urllib.parse.quote_plus(random.choice(search_queries))
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            
+            time.sleep(random.uniform(1.0, 2.5))
+            
+            with urllib.request.urlopen(req, timeout=10) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            if data.get('Abstract'):
+                abstract = data['Abstract']
+                if len(abstract) > 20:
+                    explanation = html.unescape(abstract)
+                    
+                    replacements = {
+                        'である': 'だよ',
+                        'です': 'らしい',
+                        'という': 'って',
+                        'において': 'で',
+                        'について': 'の',
+                        'により': 'で',
+                        '一般的に': 'よく',
+                        '主に': 'メインで',
+                        '特に': '特に',
+                        'されている': 'されてる',
+                        'られている': 'られてる'
+                    }
+                    
+                    for formal, casual in replacements.items():
+                        explanation = explanation.replace(formal, casual)
+                    
+                    if len(explanation) > 150:
+                        sentences = re.split(r'[.。]', explanation)
+                        explanation = sentences[0] + '。'
+                    
+                    return explanation
+            
+            if data.get('RelatedTopics'):
+                for item in data['RelatedTopics'][:3]:
+                    if isinstance(item, dict) and item.get('Text'):
+                        text = item['Text']
+                        if len(text) > 30 and len(text) < 200:
+                            clean_text = html.unescape(text)
+                            if any(keyword in clean_text for keyword in ['とは', 'である', 'という', '意味']):
+                                return self.make_casual_explanation(clean_text[:120])
+            
+        except Exception as e:
+            self.debug_print(f"詳細検索エラー: {e}")
+        
+        return ""
+    
+    def make_casual_explanation(self, text):
+        """硬い説明文を自然な会話調に変換"""
+        replacements = {
+            'である': 'だよ',
+            'です': 'らしい',
+            'ます': 'する',
+            'という': 'って',
+            'について': 'の',
+            'において': 'で',
+            'により': 'で',
+            'のため': 'ために',
+            '一般的に': 'よく',
+            '主に': 'メインで',
+            '重要': '大事',
+            '必要': '必要',
+            '人気': '話題',
+            '有名': 'よく知られてる',
+            'されている': 'されてる',
+            'られている': 'られてる',
+            'することができる': 'できる'
+        }
+        
+        casual_text = text
+        for formal, casual in replacements.items():
+            casual_text = casual_text.replace(formal, casual)
+        
+        return casual_text
+    
+    def is_predefined_response(self, user_message, mood):
+        """定型応答があるかどうか判定"""
+        message_simple = user_message.lower().strip()
+        quick_replies_keys = [
+            'うん', 'そう', 'そうだね', 'それな', '草', 'わかりみ', 'エモい', 
+            'やばい', '神', 'つよい', 'しんど', 'なるほど', 'へー', 'ほー', 
+            'すごい', 'いいね', 'ありがとう', 'ありがと', 'あざす', 'サンキュー',
+            'お疲れ', 'おやすみ', 'おはよう', 'こんにちは', 'こんばんは',
+            'マジで', 'やばくない', 'ちょっと', 'えーっと', 'なんか', 
+            'あの', 'う〜ん', 'まあ', 'でも', '実は'
+        ]
+        
+        if message_simple in quick_replies_keys:
+            return True
+        
+        known_moods = ['happy', 'tired', 'worried', 'curious', 'normal', 'grateful', 
+                      'surprised', 'youtube_style', 'trendy', 'face_to_face', 
+                      'casual_real', 'what_doing', 'excited']
+        
+        if mood in known_moods and mood in self.responses:
+            return True
+        
+        return False
+    
+    def generate_fallback_response_with_search(self, user_message, topic):
+        """設定にない応答を自然な会話で生成"""
+        if not topic:
+            return self.generate_generic_response(user_message)
+        
+        natural_response = self.handle_unknown_terms_naturally(user_message, topic)
+        if natural_response:
+            return natural_response
+        
+        try:
+            query = urllib.parse.quote_plus(f"{topic}")
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            
+            time.sleep(random.uniform(0.8, 1.8))
+            
+            with urllib.request.urlopen(req, timeout=6) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            light_info = ""
+            if data.get('Abstract'):
+                abstract = data['Abstract'][:80]
+                if len(abstract) > 20:
+                    keywords = re.findall(r'[ぁ-んァ-ヶ一-龯]{2,4}', abstract)
+                    if keywords:
+                        light_info = keywords[0]
+            
+            if light_info:
+                casual_patterns = [
+                    f"そうそう、{topic}って{light_info}関係だよね",
+                    f"あー{topic}か、{light_info}の話？",
+                    f"{topic}ね、{light_info}系の",
+                    f"うんうん、{topic}って{light_info}っぽい",
+                    f"なるほど{topic}、{light_info}的なやつ"
+                ]
+                return random.choice(casual_patterns)
+                
+        except (urllib.error.URLError, json.JSONDecodeError) as e:
+            self.debug_print(f"フォールバック検索エラー: {e}")
+        except Exception as e:
+            self.debug_print(f"予期せぬフォールバック検索エラー: {e}")
+        
+        return self.respond_naturally_to_unknown(user_message, topic)
+    
+    def handle_unknown_terms_naturally(self, user_message, topic):
+        """未知の単語を自然に会話に織り込む"""
+        if not topic:
+            return ""
+        
+        unknown_reactions = [
+            f"{topic}ね〜",
+            f"{topic}って言うんだ",
+            f"あー{topic}の話だね",
+            f"{topic}について話してるの？",
+            f"へー{topic}かあ",
+            f"{topic}って面白そう",
+            f"なるほど{topic}ね",
+            f"{topic}の件だね",
+            f"そう、{topic}って",
+            f"あ、{topic}のこと"
+        ]
+        
+        basic_info = self.get_basic_info_quietly(topic)
+        if basic_info:
+            casual_mentions = [
+                f"{topic}ね〜、{basic_info}みたいなやつでしょ？",
+                f"あー{topic}か、{basic_info}ってやつだよね",
+                f"{topic}って、{basic_info}関係だっけ？",
+                f"そうそう{topic}、{basic_info}のやつね",
+                f"{topic}かあ、{basic_info}って聞いたことある",
+                f"へー{topic}、{basic_info}的なやつ？"
+            ]
+            return random.choice(casual_mentions)
+        else:
+            return random.choice(unknown_reactions)
+    
+    def get_basic_info_quietly(self, term):
+        """軽く検索して基本情報だけを取得"""
+        if not term or len(term) < 2:
+            return ""
+        
+        try:
+            query = urllib.parse.quote_plus(f"{term}")
+            url = f"https://api.duckduckgo.com/?q={query}&format=json&no_redirect=1&no_html=1"
+            
+            req = urllib.request.Request(url)
+            selected_agent = self.get_random_user_agent()
+            req.add_header('User-Agent', selected_agent)
+            req.add_header('Accept', 'application/json, text/plain, */*')
+            req.add_header('Accept-Language', 'ja,en-US;q=0.9,en;q=0.8')
+            
+            time.sleep(random.uniform(0.5, 1.5))
+            
+            with urllib.request.urlopen(req, timeout=5) as response:
+                data = json.loads(response.read().decode('utf-8'))
+            
+            if data.get('Abstract'):
+                abstract = data['Abstract']
+                if len(abstract) > 10:
+                    keywords = re.findall(r'[ぁ-んァ-ヶ一-龯]{2,}', abstract[:100])
+                    if keywords:
+                        filtered_keywords = [k for k in keywords[:3] if k not in ['について', 'という', 'である']]
+                        if filtered_keywords:
+                            return filtered_keywords[0]
+            
+        except Exception:
+            pass
+        
+        return ""
+    
+    def respond_naturally_to_unknown(self, user_message, topic):
+        """知らない話題に自然に対応"""
+        natural_responses = [
+            "そうなんだ",
+            "へー",
+            "なるほどね",
+            "面白そう",
+            "そういうのもあるんだ",
+            "よくわからないけど気になる",
+            "詳しくないけど興味深いね",
+            "そんな感じなんだ",
+            "うんうん",
+            "ふーん"
+        ]
+        
+        curious_responses = [
+            "それってどんな感じなの？",
+            "君は詳しいの？",
+            "面白そうだけどどう？",
+            "どんなところが良いの？",
+            "やったことある？",
+            "最近の話？"
+        ]
+        
+        if '?' in user_message or '？' in user_message:
+            return random.choice(natural_responses + ["ちょっとわからないな", "詳しくないや"])
+        elif len(user_message) > 20:
+            return random.choice(natural_responses + curious_responses)
+        else:
+            return random.choice(natural_responses)
+    
+    def generate_generic_response(self, user_message):
+        """汎用的な応答を生成"""
+        generic_responses = {
+            'short': [
+                "そうなんだ",
+                "へー",
+                "なるほど",
+                "うんうん",
+                "そっか",
+                "だよね",
+                "面白いね"
+            ],
+            'question': [
+                "うーん、ちょっとわからないな",
+                "よくわからないけど気になるね",
+                "詳しくないけど面白そう",
+                "調べてもよくわからなかった",
+                "ごめん、詳しくないや"
+            ],
+            'long': [
+                "なるほど、詳しく話してくれてありがとう",
+                "へー、いろいろ考えてるんだね",
+                "そういう考え方もあるよね",
+                "面白い話だね",
+                "勉強になるよ"
+            ],
+            'emotion': [
+                "そんな気持ちになることもあるよね",
+                "わかる気がするよ",
+                "そういう時もあるよね",
+                "気持ちはわかるよ",
+                "なんとなく理解できる"
+            ]
+        }
+        
+        if len(user_message) < 10:
+            return random.choice(generic_responses['short'])
+        elif '?' in user_message or '？' in user_message or 'どう' in user_message or '何' in user_message:
+            return random.choice(generic_responses['question'])
+        elif len(user_message) > 30:
+            return random.choice(generic_responses['long'])
+        elif any(word in user_message for word in ['気持ち', '感情', '思う', '考える', '悩み', '心']):
+            return random.choice(generic_responses['emotion'])
+        else:
+            return random.choice(generic_responses['short'])
+        
+        # ======== メイン会話機能 ========
+    
+    def talk(self, user_message):
+        """自然におしゃべり（誤字修正機能付き）"""
+        if not user_message.strip():
+            return "どうしたの？"
+        
+        # 誤字修正処理
+        corrected_message, corrections_made = self.correct_user_input(user_message)
+        corrected_acknowledgment = ""
+        
+        if corrections_made:
+            corrected_message, corrected_acknowledgment = self.handle_corrected_input(
+                user_message, corrected_message, corrections_made
+            )
+        
+        # 修正後のメッセージをメモリに保存
+        self.chat_memory.append(corrected_message)
+        if len(self.chat_memory) > 12:
+            self.chat_memory.pop(0)
+        
+        self.conversation_flow.append({
+            'message': corrected_message,
+            'terms': self.extract_key_terms(corrected_message)
+        })
+        if len(self.conversation_flow) > 12:
+            self.conversation_flow.pop(0)
+        
+        # 短い返事（修正後のメッセージで判定）
+        quick_replies = {
+            'うん': 'うんうん', 'そう': 'そうなんだ', 'そうだね': 'だよね〜', 'それな': 'それな〜',
+            '草': '草', 'わかりみ': 'わかりみが深い', 'エモい': 'エモいね〜', 'やばい': 'やばたにえん',
+            '神': '神すぎる', 'つよい': 'つよつよ', 'しんど': 'しんどみ', 'なるほど': 'でしょ？',
+            'へー': '面白いよね', 'すごい': 'でしょでしょ', 'いいね': 'いいよね〜',
+            'ありがとう': 'いえいえ〜', 'ありがと': 'どういたしまして', 'お疲れ': 'お疲れさま！',
+            'おはよう': 'おはよ〜', 'こんにちは': 'こんにちは！', 'こんばんは': 'こんばんは〜',
+            'すみません': '大丈夫だよ〜', 'マジで': 'マジで〜'
+        }
+        
+        message_simple = corrected_message.lower().strip()
+        if message_simple in quick_replies:
+            response = quick_replies[message_simple]
+            if corrected_acknowledgment:
+                # 修正応答を自然に組み込み
+                if corrected_acknowledgment.endswith(('〜', '！')):
+                    response = corrected_acknowledgment + " " + response
+                else:
+                    response = response
+            return response
+        
+        # 感情と話題の分析（修正後のメッセージで）
+        mood = self.sense_mood(corrected_message)
+        self.record_emotion(mood)
+        
+        topic = self.get_topic_casually(corrected_message)
+        self.last_topic = topic if topic else self.last_topic
+        
+        # 単語意味要求の優先処理（文脈理解強化版）
+        if topic:
+            meaning_response = self.handle_word_meaning_request(corrected_message, topic, mood)
+            if meaning_response:
+                # 修正応答を自然に組み込み
+                if corrected_acknowledgment and random.random() < 0.3:
+                    meaning_response = corrected_acknowledgment + " " + meaning_response
+                return meaning_response
+        
+        needs_explanation = self.detect_unknown_or_new_terms(corrected_message)
+        has_predefined = self.is_predefined_response(corrected_message, mood)
+        
+        # 明確な説明要求のみ詳しく調べる
+        if needs_explanation and topic:
+            explanation = self.search_unknown_term_detailed(topic)
+            if explanation:
+                search_intros = [
+                    f"調べてみたよ。{explanation}",
+                    f"検索したら、{explanation}",
+                    f"Web情報だと、{explanation}",
+                    f"サイトで調べたところ、{explanation}"
+                ]
+                response = random.choice(search_intros)
+                if corrected_acknowledgment and random.random() < 0.3:
+                    response = corrected_acknowledgment + " " + response
+                return response
+        
+        # 設定にない応答は自然な会話で対応
+        if not has_predefined and topic:
+            fallback_response = self.generate_fallback_response_with_search(corrected_message, topic)
+            if fallback_response and len(fallback_response) > 10:
+                if corrected_acknowledgment and random.random() < 0.3:
+                    fallback_response = corrected_acknowledgment + " " + fallback_response
+                return fallback_response
+        
+        emotion_context = self.get_emotion_context()
+        
+        # ブラウザエージェントのみの返答を試行
+        browser_only_response = ""
+        if topic and self.should_use_browser_only(corrected_message):
+            if self.browser_only_error_count < 6:
+                browser_only_response = self.get_browser_only_response(corrected_message, topic)
+# ======== メイン会話機能 ========
+    
+    def talk(self, user_message):
+        """自然におしゃべり（誤字修正機能付き）"""
+        if not user_message.strip():
+            return "どうしたの？"
+        
+        # 誤字修正処理
+        corrected_message, corrections_made = self.correct_user_input(user_message)
+        corrected_acknowledgment = ""
+        
+        if corrections_made:
+            corrected_message, corrected_acknowledgment = self.handle_corrected_input(
+                user_message, corrected_message, corrections_made
+            )
+        
+        # 修正後のメッセージをメモリに保存
+        self.chat_memory.append(corrected_message)
+        if len(self.chat_memory) > 12:
+            self.chat_memory.pop(0)
+        
+        self.conversation_flow.append({
+            'message': corrected_message,
+            'terms': self.extract_key_terms(corrected_message)
+        })
+        if len(self.conversation_flow) > 12:
+            self.conversation_flow.pop(0)
+        
+        # 短い返事（修正後のメッセージで判定）
+        quick_replies = {
+            'うん': 'うんうん', 'そう': 'そうなんだ', 'そうだね': 'だよね〜', 'それな': 'それな〜',
+            '草': '草', 'わかりみ': 'わかりみが深い', 'エモい': 'エモいね〜', 'やばい': 'やばたにえん',
+            '神': '神すぎる', 'つよい': 'つよつよ', 'しんど': 'しんどみ', 'なるほど': 'でしょ？',
+            'へー': '面白いよね', 'すごい': 'でしょでしょ', 'いいね': 'いいよね〜',
+            'ありがとう': 'いえいえ〜', 'ありがと': 'どういたしまして', 'お疲れ': 'お疲れさま！',
+            'おはよう': 'おはよ〜', 'こんにちは': 'こんにちは！', 'こんばんは': 'こんばんは〜',
+            'すみません': '大丈夫だよ〜', 'マジで': 'マジで〜'
+        }
+        
+        message_simple = corrected_message.lower().strip()
+        if message_simple in quick_replies:
+            response = quick_replies[message_simple]
+            if corrected_acknowledgment:
+                # 修正応答を自然に組み込み
+                if corrected_acknowledgment.endswith(('〜', '！')):
+                    response = corrected_acknowledgment + " " + response
+                else:
+                    response = response
+            return response
+        
+        # 感情と話題の分析（修正後のメッセージで）
+        mood = self.sense_mood(corrected_message)
+        self.record_emotion(mood)
+        
+        topic = self.get_topic_casually(corrected_message)
+        self.last_topic = topic if topic else self.last_topic
+        
+        # 単語意味要求の優先処理（文脈理解強化版）
+        if topic:
+            meaning_response = self.handle_word_meaning_request(corrected_message, topic, mood)
+            if meaning_response:
+                # 修正応答を自然に組み込み
+                if corrected_acknowledgment and random.random() < 0.3:
+                    meaning_response = corrected_acknowledgment + " " + meaning_response
+                return meaning_response
+        
+        needs_explanation = self.detect_unknown_or_new_terms(corrected_message)
+        has_predefined = self.is_predefined_response(corrected_message, mood)
+        
+        # 明確な説明要求のみ詳しく調べる
+        if needs_explanation and topic:
+            explanation = self.search_unknown_term_detailed(topic)
+            if explanation:
+                search_intros = [
+                    f"調べてみたよ。{explanation}",
+                    f"検索したら、{explanation}",
+                    f"Web情報だと、{explanation}",
+                    f"サイトで調べたところ、{explanation}"
+                ]
+                response = random.choice(search_intros)
+                if corrected_acknowledgment and random.random() < 0.3:
+                    response = corrected_acknowledgment + " " + response
+                return response
+        
+        # 設定にない応答は自然な会話で対応
+        if not has_predefined and topic:
+            fallback_response = self.generate_fallback_response_with_search(corrected_message, topic)
+            if fallback_response and len(fallback_response) > 10:
+                if corrected_acknowledgment and random.random() < 0.3:
+                    fallback_response = corrected_acknowledgment + " " + fallback_response
+                return fallback_response
+        
+        emotion_context = self.get_emotion_context()
+        
+        # ブラウザエージェントのみの返答を試行
+        browser_only_response = ""
+        if topic and self.should_use_browser_only(corrected_message):
+            if self.browser_only_error_count < 6:
+                browser_only_response = self.get_browser_only_response(corrected_message, topic)
+                if browser_only_response and random.random() < 0.75:
+                    if corrected_acknowledgment and random.random() < 0.3:
+                        browser_only_response = corrected_acknowledgment + " " + browser_only_response
+                    return browser_only_response
+        
+        # 基本的な反応
+        base_responses = self.responses.get(mood, self.responses['normal'])
+        if emotion_context == 'positive_flow' and mood not in ['happy', 'excited', 'grateful']:
+            base_responses = self.responses.get('happy', base_responses)
+        elif emotion_context == 'negative_flow' and mood == 'normal':
+            base_responses = self.responses.get('worried', base_responses)
+        
+        base_response = random.choice(base_responses)
+        
+        # 情報取得
+        extra_info = ""
+        if self.might_want_info(corrected_message) and topic and mood != 'what_doing':
+            if self.error_count < 8:
+                web_info = self.get_web_info_naturally(topic)
+                if web_info:
+                    info_intros = [
+                        f".{topic}って", f".あ、{topic}は", f".{topic}といえば",
+                        f".そういえば{topic}って", f".サイトで調べたら{topic}って"
+                    ]
+                    extra_info = f"{random.choice(info_intros)}{web_info}って感じかな"
+        
+        # 疲れた系のアドバイス
+        tired_advice = ""
+        if mood == 'tired' and self.tired_response_error_count < 6:
+            tired_advice = self.get_tired_response_enhancement(corrected_message)
+        
+        # 会話継続
+        continue_chat = ""
+        if mood == 'what_doing' and random.random() < 0.4:
+            continue_chat = ".君は何してたの？"
+        elif mood == 'curious' and random.random() < 0.4:
+            continue_chat = f".{random.choice(self.continue_talk['questions'])}"
+        elif mood == 'tired' and random.random() < 0.5:
+            continue_chat = ".何かあったの？"
+        elif mood == 'excited' and random.random() < 0.4:
+            continue_chat = ".テンション上がるね"
+        elif mood == 'youtube_style' and random.random() < 0.4:
+            continue_chat = ".めっちゃ分かる"
+        
+        # 全て組み合わせ
+        full_response = base_response + extra_info + tired_advice + continue_chat
+        
+        # ブラウザオンリー返答を部分追加
+        if browser_only_response and browser_only_response not in full_response and random.random() < 0.35:
+            full_response += f".{browser_only_response}"
+        
+        # 修正応答を自然に組み込み
+        if corrected_acknowledgment and not any(ack in full_response for ack in ['〜', '！']) and random.random() < 0.2:
+            full_response = corrected_acknowledgment + " " + full_response
+        
+        # 短すぎる場合の補完
+        if len(full_response) < 15 and topic:
+            additional_info = self.generate_fallback_response_with_search(corrected_message, topic)
+            if additional_info:
+                full_response += f".{additional_info}"
+        
+        # 最終フォールバック
+        if not full_response or len(full_response.strip()) < 3:
+            full_response = self.generate_generic_response(corrected_message)
+        
+        return full_response
+    
+    # ======== システム機能・統計機能 ========
+    
+    def get_memory_summary(self):
+        """最近の話題を要約"""
+        if not self.chat_memory:
+            return "まだ話し始めたばかり"
+        
+        key_topics = []
+        for flow in self.conversation_flow:
+            key_topics.extend(flow['terms'])
+        
+        topic_count = {}
+        for topic in key_topics:
+            if len(topic) > 2:
+                topic_count[topic] = topic_count.get(topic, 0) + 1
+        
+        main_topics = sorted(topic_count.items(), key=lambda x: x[1], reverse=True)[:4]
+        
+        if main_topics:
+            topics_str = '、'.join([topic[0] for topic in main_topics])
+            return f"最近の話題: {topics_str} について話してたね"
+        else:
+            return f"最近話したこと: {', '.join(self.chat_memory[-6:])}"
+    
+    def get_term_usage_stats(self):
+        """術語の使用統計を表示"""
+        if not self.term_usage_count:
+            return "まだ術語の使用統計はありません"
+        
+        sorted_terms = sorted(self.term_usage_count.items(), key=lambda x: x[1], reverse=True)
+        stats = []
+        for term, count in sorted_terms[:12]:
+            stats.append(f"{term}: {count}回")
+        
+        return f"術語使用統計:\n" + "\n".join(stats)
+    
+    def get_emotion_stats(self):
+        """感情統計を表示"""
+        if not self.emotion_history:
+            return "まだ感情の記録がありません"
+        
+        emotion_count = {}
+        for emotion in self.emotion_history:
+            emotion_count[emotion] = emotion_count.get(emotion, 0) + 1
+        
+        sorted_emotions = sorted(emotion_count.items(), key=lambda x: x[1], reverse=True)
+        stats = []
+        for emotion, count in sorted_emotions:
+            stats.append(f"{emotion}: {count}回")
+        
+        context = self.get_emotion_context()
+        return f"感情統計:\n" + "\n".join(stats) + f"\n\n現在の感情文脈: {context}"
+    
+    def get_unknown_word_count(self):
+        """検索した未知単語の統計を表示"""
+        if not self.searched_terms:
+            return "まだ未知の単語は検索していません"
+        
+        sorted_terms = sorted(self.searched_terms.items(), key=lambda x: x[1], reverse=True)
+        stats = []
+        for term, count in sorted_terms[:10]:
+            # 単語の意味をキャッシュから取得
+            meaning = self.word_meanings.get(term, "意味未取得")
+            stats.append(f"{term}: {count}回検索 - {meaning}")
+        
+        return f"検索した未知単語と意味:\n" + "\n".join(stats)
+    
+    def reset_errors(self):
+        """エラーカウンターをリセット"""
+        self.error_count = 0
+        self.enhancer_error_count = 0
+        self.related_error_count = 0
+        self.main_error_count = 0
+        self.tired_response_error_count = 0
+        self.browser_only_error_count = 0
+        return "エラーカウンターをリセットしました"
+    
+    def get_system_status(self):
+        """システム状態を表示"""
+        return f"""システム状態:
+- メモリ使用: {len(self.chat_memory)}/12
+- 会話フロー: {len(self.conversation_flow)}/12
+- 情報キャッシュ: {len(self.info_cache)}件
+- 術語記録: {len(self.term_usage_count)}個
+- 感情履歴: {len(self.emotion_history)}/10
+- 検索した単語: {len(self.searched_terms)}個
+- 記憶した単語の意味: {len(self.word_meanings)}個
+
+エラー統計:
+- 一般エラー: {self.error_count}
+- 強化機能エラー: {self.enhancer_error_count}
+- 関連トピックエラー: {self.related_error_count}
+- 疲労対応エラー: {self.tired_response_error_count}
+- ブラウザオンリーエラー: {self.browser_only_error_count}"""
+def main():
+    """おしゃべり開始"""
+    print("💬 みおとおしゃべり（文脈理解強化版・完全版）")
+    print("=" * 65)
+    print("自然にお話ししよう！")
+    print("文脈を理解して、より的確な情報を提供するよ〜")
+    print("")
+    print("特別コマンド:")
+    print("- 'memory' : 最近の話題を確認")
+    print("- 'stats' : 術語使用統計を表示") 
+    print("- 'emotion' : 感情統計を表示")
+    print("- 'status' : システム状態を確認")
+    print("- 'reset' : エラーをリセット")
+    print("- 'search' : 検索した単語の統計")
+    print("- 'typos' : 誤字修正履歴を表示")
+    print("- 'debug on/off' : デバッグモード切替")
+    print("=" * 65)
+    
+    ai = ChatFriendAI()
+    
+    greetings = [
+        "やっほ〜！今日どうだった？",
+        "お疲れさま〜！調子はどう？", 
+        "こんにちは〜！何してた？",
+        "やあ！元気？今日はどんな感じ？",
+        "何でも話してよ〜"
+    ]
+    print(f"\nみお: {random.choice(greetings)}")
+    
+    while True:
+        try:
+            user_input = input("\nあなた: ").strip()
+            
+            if user_input.lower() in ['quit', 'exit', '終了', 'bye', 'バイバイ']:
+                farewells = [
+                    "またお話ししようね〜！",
+                    "バイバイ〜！楽しかった",
+                    "また今度ね〜！",
+                    "またね〜！お疲れさま"
+                ]
+                print(f"\nみお: {random.choice(farewells)}")
+                break
+            
+            # 特別コマンド
+            if user_input.lower() == 'memory':
+                print(f"\nみお: {ai.get_memory_summary()}")
+                continue
+            if user_input.lower() == 'stats':
+                print(f"\n{ai.get_term_usage_stats()}")
+                continue
+            if user_input.lower() == 'emotion':
+                print(f"\n{ai.get_emotion_stats()}")
+                continue
+            if user_input.lower() == 'status':
+                print(f"\n{ai.get_system_status()}")
+                continue
+            if user_input.lower() == 'reset':
+                print(f"\nみお: {ai.reset_errors()}")
+                continue
+            if user_input.lower() == 'debug on':
+                ai.debug_mode = True
+                print(f"\nみお: デバッグモードをオンにしたよ")
+                continue
+            if user_input.lower() == 'debug off':
+                ai.debug_mode = False
+                print(f"\nみお: デバッグモードをオフにしたよ")
+                continue
+            if user_input.lower() == 'search':
+                print(f"\n{ai.get_unknown_word_count()}")
+                continue
+            if user_input.lower() == 'typos':
+                print(f"\n{ai.show_correction_history()}")
+                continue
+            
+            if not user_input:
+                empty_responses = [
+                    "どうしたの？",
+                    "何か話そうよ〜",
+                    "ん？",
+                    "聞いてるよ〜"
+                ]
+                print(f"\nみお: {random.choice(empty_responses)}")
+                continue
+            
+            # メイン会話処理
+            try:
+                response = ai.talk(user_input)
+                print(f"\nみお: {response}")
+            except Exception as e:
+                ai.debug_print(f"会話処理エラー: {e}")
+                topic = ai.get_topic_casually(user_input)
+                if topic:
+                    try:
+                        natural_response = ai.respond_naturally_to_unknown(user_input, topic)
+                        if natural_response:
+                            print(f"\nみお: {natural_response}")
+                        else:
+                            raise Exception("自然対応も失敗")
+                    except:
+                        basic_responses = [
+                            "そうなんだ〜", "うんうん", "へー", "なるほど", "いいね", "だよね"
+                        ]
+                        print(f"\nみお: {random.choice(basic_responses)}")
+                else:
+                    basic_responses = [
+                        "そうなんだ〜", "うんうん", "へー", "なるほど", "いいね", "だよね"
+                    ]
+                    print(f"\nみお: {random.choice(basic_responses)}")
+            
+        except KeyboardInterrupt:
+            print("\n\nみお: またねー！")
+            break
+        except Exception as e:
+            error_responses = [
+                "ん？もう一回言って？",
+                "聞き取れなかった〜", 
+                "あれ？何て言った？",
+                "ごめん、もう一度お願い"
+            ]
+            
+            ai.main_error_count += 1
+            ai.debug_print(f"メインループエラー: {e}")
+            
+            if ai.main_error_count > 10:
+                print(f"\nみお: 調子悪いかも...でも自然な会話は続けるよ〜")
+                ai.main_error_count = 0
+                ai.error_count = max(0, ai.error_count - 3)
+                ai.enhancer_error_count = max(0, ai.enhancer_error_count - 2)
+                ai.related_error_count = max(0, ai.related_error_count - 2)
+                ai.tired_response_error_count = max(0, ai.tired_response_error_count - 2)
+                ai.browser_only_error_count = max(0, ai.browser_only_error_count - 2)
+            else:
+                print(f"\nみお: {random.choice(error_responses)}")
+
+if __name__ == "__main__":
+    main()
